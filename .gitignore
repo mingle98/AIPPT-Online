@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-ssr/
+*.local
+.DS_Store
+.idea/
+.vscode/
+*.log
+.npm/
+.eslintcache
+# 本地环境变量（含 API Key，切勿提交）
+.env
+.env.local
+.env.*.local

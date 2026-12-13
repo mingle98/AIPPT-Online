@@ -1,0 +1,6 @@
+/** 本地存储 key（统一前缀，避免与其他应用冲突） */
+export const STORAGE_KEYS = {
+  documents: 'aippt:documents',
+  background: 'aippt:background',
+  aiConfig: 'aippt:ai-config',
+} as const

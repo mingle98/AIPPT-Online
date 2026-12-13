@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="referrer" content="no-referrer" />
+    <title>AIPPT Online - Markdown 在线 PPT</title>
+    <meta name="description" content="用 Markdown 编写演示文稿，实时渲染为可演示、可导出 PDF 的在线 PPT。" />
+    <!-- 图标字体（仅用于工具栏图标，加载失败不影响核心功能） -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css" />
+    <link href="https://cdn.jsdelivr.net/npm/reseter.css@2.0.0/minireseter.min.css" rel="stylesheet" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+      }
+      #app {
+        height: 100%;
+      }
+      #app-loading {
+        position: fixed;
+        z-index: 9999999999;
+        background-color: rgba(0, 0, 0, 0.85);
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        font-size: 14px;
+        letter-spacing: 1px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app-loading">正在加载 AIPPT...</div>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

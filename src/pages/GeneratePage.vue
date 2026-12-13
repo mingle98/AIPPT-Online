@@ -45,6 +45,9 @@
             <el-button size="large" class="main-btn" :disabled="isGenerating" @click="loadDemo">载入示例内容</el-button>
 
             <div class="side-footer">
+                <el-button text @click="showHistory = true">
+                    历史记录 <span class="history-count">{{ store.documents.length }}</span>
+                </el-button>
                 <el-button text @click="showSettings = true">接口设置</el-button>
                 <span class="config-status" :class="{ ok: isConfigured }">
                     {{ isConfigured ? '● 接口已配置' : '● 未配置 API Key' }}
@@ -55,7 +58,7 @@
         <main class="result-panel">
             <header class="result-header">
                 <div>
-                    <strong>{{ isGenerating ? '生成中...' : '模板预览' }}</strong>
+                    <strong>{{ isGenerating ? (isReasoning ? '模型思考中...' : '生成中...') : '模板预览' }}</strong>
                     <span class="hint">内容以「---」分隔不同幻灯片页面</span>
                 </div>
                 <div class="result-actions" v-if="result && !isGenerating">
@@ -66,12 +69,58 @@
                 </div>
             </header>
 
-            <div class="result-body" v-if="result">
+            <div class="result-body" v-if="result" ref="resultBody" @scroll="onResultScroll">
                 <MarkdownPreview :text="previewText" />
                 <div class="bottom-anchor" ref="bottomAnchor"></div>
             </div>
-            <el-empty v-else :description="isGenerating ? '正在生成中，请稍候...' : '暂无内容，请先生成或载入示例'" />
+            <el-empty v-else :description="isGenerating ? (isReasoning ? '模型正在思考，通常几秒到几十秒，请稍候...' : '正在生成中，请稍候...') : '暂无内容，请先生成或载入示例'" />
+            <el-button
+                v-if="isGenerating && !autoScroll"
+                class="back-to-bottom"
+                size="small"
+                type="primary"
+                @click="resumeAutoScroll"
+            >↓ 跟随最新</el-button>
         </main>
+
+        <!-- 生成历史：本地保存，可切换/删除 -->
+        <el-drawer v-model="showHistory" title="生成历史" size="440px" style="max-width: 92vw">
+            <div class="history-toolbar">
+                <span class="history-tip">共 {{ store.documents.length }} 份文稿，保存在当前浏览器</span>
+                <el-button
+                    v-if="store.documents.length"
+                    text
+                    type="danger"
+                    size="small"
+                    @click="clearAllHistory"
+                >清空全部</el-button>
+            </div>
+            <div class="history-list" v-if="store.documents.length">
+                <div
+                    v-for="doc in store.documents"
+                    :key="doc.id"
+                    class="history-item"
+                    :class="{ active: doc.id === savedDocId }"
+                >
+                    <div class="history-item-main" @click="openHistoryDoc(doc)">
+                        <div class="history-item-title">
+                            {{ doc.title }}
+                            <el-tag v-if="doc.id === savedDocId" size="small" type="success">当前</el-tag>
+                        </div>
+                        <div class="history-item-time">{{ doc.createTime }} · 约 {{ countSlides(doc.contentMd) }} 页</div>
+                        <div class="history-item-preview">{{ slideSummary(doc.contentMd) }}</div>
+                    </div>
+                    <el-button
+                        class="history-item-del"
+                        text
+                        type="danger"
+                        size="small"
+                        @click="removeHistoryDoc(doc)"
+                    >删除</el-button>
+                </div>
+            </div>
+            <el-empty v-else description="暂无历史，生成或载入示例后会自动保存" />
+        </el-drawer>
 
         <!-- 接口设置：环境变量为默认值，此处可覆盖 -->
         <el-dialog v-model="showSettings" title="AI 接口设置（OpenAI 兼容）" width="520px" style="max-width: 92vw">
@@ -91,6 +140,10 @@
                 </el-form-item>
                 <el-form-item label="模型">
                     <el-input v-model="configForm.model" placeholder="gpt-4o-mini" />
+                </el-form-item>
+                <el-form-item label="思考模式">
+                    <el-switch v-model="configForm.enableThinking" />
+                    <span class="settings-tip">默认关闭，生成更快；仅在需要推理能力时打开（如 DeepSeek-R1）</span>
                 </el-form-item>
             </el-form>
             <template #footer>
@@ -115,11 +168,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import MarkdownPreview from '../components/MarkdownPreview.vue'
 import vditorEditor from '../components/vditorEditor.vue'
 import { demoMarkdown } from '../aippt/demo'
 import { buildPptMessages } from '../ai/pptPrompt'
+import type { AiConfig, PptDocument } from '../types'
 import {
     clearAiConfigOverride,
     cleanMarkdownResult,
@@ -140,14 +194,16 @@ const pageNum = ref(10)
 const result = ref('')
 const previewText = ref('')
 const isGenerating = ref(false)
+const isReasoning = ref(false)
 const showSettings = ref(false)
+const showHistory = ref(false)
 const showEditor = ref(false)
 const bottomAnchor = ref<HTMLElement | null>(null)
 let controller: AbortController | null = null
 let savedDocId = ''
 let previewTimer: any = null
 
-const configForm = reactive({ ...getAiConfig() })
+const configForm = reactive<AiConfig>({ ...getAiConfig(), enableThinking: getAiConfig().enableThinking ?? false })
 const isConfigured = computed(() => isAiConfigured(getAiConfig()))
 const editorHeight = computed(() => `${window.innerHeight - 260}px`)
 
@@ -186,6 +242,7 @@ async function generate() {
         // 已有内容时直接覆盖生成，内容会被保存为新文稿
     }
     isGenerating.value = true
+    isReasoning.value = false
     result.value = ''
     previewText.value = ''
     savedDocId = ''
@@ -195,7 +252,9 @@ async function generate() {
         const text = await streamChatCompletion({
             messages: buildPptMessages({ topic: topic.value.trim(), pageNum: pageNum.value, extra: extra.value.trim() }),
             signal: controller.signal,
+            onReasoning: () => { isReasoning.value = true },
             onDelta: (_delta, full) => {
+                isReasoning.value = false
                 result.value = cleanMarkdownResult(full)
                 schedulePreview()
             },
@@ -214,6 +273,7 @@ async function generate() {
         }
     } finally {
         isGenerating.value = false
+        isReasoning.value = false
         controller = null
     }
 }
@@ -243,6 +303,53 @@ function loadDemo() {
     const doc = store.createDocument(demoMarkdown, '示例：JS 实现希尔排序')
     savedDocId = doc.id
     ElMessage({ message: '已载入示例内容', type: 'success' })
+}
+
+// 从分隔线数量估算幻灯片页数
+function countSlides(md: string): number {
+    return (md.match(/^---\s*$/gm) || []).length + 1
+}
+
+// 取前几个标题作为历史摘要
+function slideSummary(md: string): string {
+    return (md.match(/^#{1,3}\s+.+$/gm) || []).slice(0, 4).map((s) => s.replace(/^#+\s*/, '')).join(' · ') || '（无标题）'
+}
+
+function openHistoryDoc(doc: PptDocument) {
+    store.selectDocument(doc.id)
+    result.value = doc.contentMd
+    previewText.value = doc.contentMd
+    savedDocId = doc.id
+    topic.value = doc.title && doc.title !== '未命名演示' ? doc.title : ''
+    showHistory.value = false
+    ElMessage({ message: '已切换到该文稿', type: 'success' })
+}
+
+function removeHistoryDoc(doc: PptDocument) {
+    store.deleteDocument(doc.id)
+    if (savedDocId === doc.id) {
+        savedDocId = ''
+        result.value = ''
+        previewText.value = ''
+    }
+    ElMessage({ message: '已删除该文稿', type: 'info' })
+}
+
+async function clearAllHistory() {
+    try {
+        await ElMessageBox.confirm('确定清空全部历史文稿吗？此操作不可恢复。', '清空历史', {
+            type: 'warning',
+            confirmButtonText: '确定清空',
+            cancelButtonText: '取消',
+        })
+        store.clearDocuments()
+        savedDocId = ''
+        result.value = ''
+        previewText.value = ''
+        ElMessage({ message: '历史已清空', type: 'success' })
+    } catch {
+        // 用户取消
+    }
 }
 
 function copyMarkdown() {
@@ -325,6 +432,63 @@ function resetSettings() {
 }
 .config-status { font-size: 12px; color: #f56c6c; }
 .config-status.ok { color: #67c23a; }
+.history-count {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 5px;
+    margin-left: 2px;
+    border-radius: 9px;
+    background: #eef2ff;
+    color: #4f46e5;
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+}
+.history-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #ebeef5;
+}
+.history-tip { font-size: 12px; color: #909399; }
+.history-list { padding-top: 8px; }
+.history-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 12px;
+    margin-bottom: 10px;
+    border: 1px solid #ebeef5;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+}
+.history-item:hover { border-color: #409eff; background: #f5faff; }
+.history-item.active { border-color: #67c23a; background: #f0f9eb; }
+.history-item-main { flex: 1; min-width: 0; }
+.history-item-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #303133;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.history-item-time { font-size: 12px; color: #909399; margin: 4px 0 6px; }
+.history-item-preview {
+    font-size: 12px;
+    color: #606266;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.history-item-del { flex-shrink: 0; }
 .result-panel {
     flex: 1;
     min-width: 0;
@@ -356,6 +520,7 @@ function resetSettings() {
 .bottom-anchor { height: 1px; }
 .settings-alert { margin-bottom: 16px; }
 .settings-form { padding-right: 10px; }
+.settings-tip { margin-left: 12px; font-size: 12px; color: #909399; line-height: 1.4; }
 @media (max-width: 860px) {
     .generate-page { flex-direction: column; height: auto; min-height: 100%; }
     .side-panel { width: 100%; min-width: 0; border-right: none; border-bottom: 1px solid #e5e7eb; }

@@ -178,7 +178,7 @@
             style="min-width: 350px; max-width: 1200px"
             width="60vw"
         >
-           <ThemeTplCenter :execTplCallback="execTplCallbackFn"></ThemeTplCenter>
+           <ThemeTplCenter :execTplCallback="execTplCallbackFn" :currentTheme="mycurrentTheme"></ThemeTplCenter>
         </el-dialog>
         <el-dialog
             v-model="showSetPPTBgImgDialog"
@@ -233,7 +233,9 @@ import { revealThemes, type RevealThemeName } from './revealThemes';
 let aipptStore = useAipptStore();
 const router = useRouter();
 let showSettingDialog = ref(false);
-let mycurrentTheme = ref('white'); // 默认主题
+// 主题从本地存储恢复，非法值回退到 white，保证刷新后主题不丢失
+const savedTheme = storage.get(STORAGE_KEYS.theme) as RevealThemeName | null;
+let mycurrentTheme = ref<RevealThemeName>(savedTheme && revealThemes[savedTheme] ? savedTheme : 'white');
 let isRendering = ref(true); // 幻灯片渲染中的 loading 状态
 let showdrawer = ref(false);
 let renderPPTMdValue = ref(demoMarkdown)
@@ -625,6 +627,8 @@ let changeThemeFn = (theme: RevealThemeName = 'white', sucCallback?: Function, e
     styleEl.textContent = themeCss;
     document.head.appendChild(styleEl);
     mycurrentTheme.value = theme;
+    // 持久化主题，刷新页面后自动恢复
+    storage.set(STORAGE_KEYS.theme, theme);
     sucCallback && sucCallback();
   } catch (error) {
     console.log('changeThemeFn error:', error);
@@ -700,7 +704,8 @@ onMounted(() => {
 const renderMdToPPT = async function(mdTpl: string = '', isEditorScence: boolean = false) {
     try {
         isRendering.value = true;
-        !isEditorScence && changeThemeFn();
+        // 编辑场景不重复挂载主题；其余情况应用当前主题（已从本地存储恢复）
+        !isEditorScence && changeThemeFn(mycurrentTheme.value);
         // 读取markdown，渲染到ppt
         nextTick(async () => {
             let revealFill: any = document.querySelector('#reveal-fill');

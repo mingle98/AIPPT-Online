@@ -29,7 +29,7 @@ export const useAipptStore = defineStore('aippt', {
       this.documents = Array.isArray(docs) ? docs : []
       this.currentDocId = this.documents[0]?.id || ''
     },
-    /** 新建一份文稿（AI 生成时使用） */
+    /** 新建一份文稿（AI 生成 / 载入示例时使用），旧文稿会保留在历史里 */
     createDocument(contentMd: string, title = '未命名演示') {
       const doc: PptDocument = {
         id: `${Date.now()}-${getRandomStr(12)}`,
@@ -38,9 +38,34 @@ export const useAipptStore = defineStore('aippt', {
         createTime: new Date().toLocaleString(),
       }
       this.documents.unshift(doc)
+      // 最多保留 50 条历史，超出的旧记录自动淘汰
+      if (this.documents.length > 50) {
+        this.documents = this.documents.slice(0, 50)
+      }
       this.currentDocId = doc.id
       this.persist()
       return doc
+    },
+    /** 切换到指定历史文稿 */
+    selectDocument(id: string) {
+      if (!this.documents.some((item) => item.id === id)) return
+      this.currentDocId = id
+      this.persist()
+    },
+    /** 删除指定文稿，返回删除后是否还有剩余文稿 */
+    deleteDocument(id: string): boolean {
+      this.documents = this.documents.filter((item) => item.id !== id)
+      if (this.currentDocId === id) {
+        this.currentDocId = this.documents[0]?.id || ''
+      }
+      this.persist()
+      return this.documents.length > 0
+    },
+    /** 清空全部历史 */
+    clearDocuments() {
+      this.documents = []
+      this.currentDocId = ''
+      this.persist()
     },
     /** 更新当前文稿（编辑 PPT 时使用）；没有当前文稿则新建 */
     updateCurrentDocument(contentMd: string) {

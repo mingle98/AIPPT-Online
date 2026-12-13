@@ -3,4 +3,5 @@ export const STORAGE_KEYS = {
   documents: 'aippt:documents',
   background: 'aippt:background',
   aiConfig: 'aippt:ai-config',
+  theme: 'aippt:theme',
 } as const

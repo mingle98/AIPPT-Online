@@ -20,6 +20,7 @@ declare module 'vue' {
     ElSelect: typeof import('element-plus/es')['ElSelect']
     ElSlider: typeof import('element-plus/es')['ElSlider']
     ElSwitch: typeof import('element-plus/es')['ElSwitch']
+    ElTag: typeof import('element-plus/es')['ElTag']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     MarkdownPreview: typeof import('./src/components/MarkdownPreview.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']

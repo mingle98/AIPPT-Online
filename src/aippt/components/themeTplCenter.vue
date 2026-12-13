@@ -34,10 +34,15 @@ let props = defineProps({
     execTplCallback: {
         type: Function,
         default: () => {}
+    },
+    // 当前已应用的主题，用于打开时高亮；由父组件从本地存储读取后传入
+    currentTheme: {
+        type: String,
+        default: 'white'
     }
 });
 const themePreview = (name: string) => `${import.meta.env.BASE_URL}themes/${name}.svg`;
-let useTheme = ref('white');
+let useTheme = ref(props.currentTheme || 'white');
 
 let userInsertText = ref('');
 

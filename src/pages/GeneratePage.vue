@@ -166,7 +166,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, nextTick } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import MarkdownPreview from '../components/MarkdownPreview.vue'
@@ -199,9 +199,15 @@ const showSettings = ref(false)
 const showHistory = ref(false)
 const showEditor = ref(false)
 const bottomAnchor = ref<HTMLElement | null>(null)
+const resultBody = ref<HTMLElement | null>(null)
+const autoScroll = ref(true) // 用户手动上滚后暂停跟随
 let controller: AbortController | null = null
 let savedDocId = ''
-let previewTimer: any = null
+// 打字机效果：用 rAF 让 previewText 逐字追赶 result，而不是整段闪现
+let typewriterFrame: number | null = null
+let lastTypewriteTime = 0
+// 区分程序自动滚动与用户手动滚动：程序拉回底部时标记，scroll 事件里跳过判断
+let programmaticScroll = false
 
 const configForm = reactive<AiConfig>({ ...getAiConfig(), enableThinking: getAiConfig().enableThinking ?? false })
 const isConfigured = computed(() => isAiConfigured(getAiConfig()))
@@ -217,14 +223,82 @@ onMounted(() => {
     }
 })
 
+onUnmounted(() => {
+    stopTypewriter()
+})
+
+/**
+ * 打字机效果：requestAnimationFrame 循环里，按时间逐步把 result 的字符「打」到 previewText。
+ * 每次补齐的字符数按速度动态计算，长时间生成也不会落后太多。
+ */
+const TYPE_SPEED = 220 // 每秒打出的字符数
+function startTypewriter() {
+    if (typewriterFrame !== null) return
+    lastTypewriteTime = performance.now()
+    const tick = (now: number) => {
+        const elapsed = Math.max(0, now - lastTypewriteTime)
+        lastTypewriteTime = now
+        const target = result.value
+        if (previewText.value.length < target.length) {
+            // 至少打 1 个字符；按经过时间计算应补字符数，落后越多补得越快
+            const step = Math.max(1, Math.floor((elapsed / 1000) * TYPE_SPEED))
+            previewText.value = target.slice(0, Math.min(target.length, previewText.value.length + step))
+            if (autoScroll.value) {
+                nextTick(() => {
+                    const el = resultBody.value
+                    if (el) {
+                        programmaticScroll = true
+                        el.scrollTop = el.scrollHeight
+                    }
+                })
+            }
+        } else if (previewText.value !== target) {
+            // 目标因内容清理而变短时，直接对齐，避免残留多余字符
+            previewText.value = target
+        }
+        if (isGenerating.value || previewText.value.length < result.value.length) {
+            typewriterFrame = requestAnimationFrame(tick)
+        } else {
+            typewriterFrame = null
+        }
+    }
+    typewriterFrame = requestAnimationFrame(tick)
+}
+
+function stopTypewriter() {
+    if (typewriterFrame !== null) {
+        cancelAnimationFrame(typewriterFrame)
+        typewriterFrame = null
+    }
+}
+
 function schedulePreview() {
-    if (previewTimer) return
-    previewTimer = setTimeout(() => {
-        previewTimer = null
-        previewText.value = result.value
-        // 生成过程中跟随内容滚动
-        nextTick(() => bottomAnchor.value?.scrollIntoView({ block: 'end' }))
-    }, 150)
+    // 新内容到达时确保打字机在跑（它自己会不断追赶 result）
+    startTypewriter()
+}
+
+// 用户滚动时：靠近底部则恢复跟随，主动上滚则暂停跟随
+function onResultScroll() {
+    // 程序自动滚动触发的事件，跳过，避免误判为「用户已到底部」
+    if (programmaticScroll) {
+        programmaticScroll = false
+        return
+    }
+    const el = resultBody.value
+    if (!el || !isGenerating.value) return
+    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    autoScroll.value = distanceToBottom < 60
+}
+
+function resumeAutoScroll() {
+    autoScroll.value = true
+    nextTick(() => {
+        const el = resultBody.value
+        if (el) {
+            programmaticScroll = true
+            el.scrollTop = el.scrollHeight
+        }
+    })
 }
 
 async function generate() {
@@ -243,6 +317,7 @@ async function generate() {
     }
     isGenerating.value = true
     isReasoning.value = false
+    autoScroll.value = true
     result.value = ''
     previewText.value = ''
     savedDocId = ''
@@ -260,7 +335,7 @@ async function generate() {
             },
         })
         result.value = cleanMarkdownResult(text)
-        previewText.value = result.value
+        // 不在这里瞬间赋值 previewText，让打字机把剩余内容自然打完
         const doc = store.createDocument(result.value, topic.value.trim().slice(0, 30))
         savedDocId = doc.id
         ElMessage({ message: '生成完成，可以开始演示了', type: 'success', duration: 3000 })
@@ -490,6 +565,7 @@ function resetSettings() {
 }
 .history-item-del { flex-shrink: 0; }
 .result-panel {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
@@ -518,6 +594,13 @@ function resetSettings() {
     padding: 12px 6px 30px;
 }
 .bottom-anchor { height: 1px; }
+.back-to-bottom {
+    position: absolute;
+    right: 34px;
+    bottom: 28px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    z-index: 5;
+}
 .settings-alert { margin-bottom: 16px; }
 .settings-form { padding-right: 10px; }
 .settings-tip { margin-left: 12px; font-size: 12px; color: #909399; line-height: 1.4; }

@@ -27,6 +27,11 @@ export const useAipptStore = defineStore('aippt', {
         docs = []
       }
       this.documents = Array.isArray(docs) ? docs : []
+      // 兼容旧数据/手工写入：加载时同样裁剪到最多 50 条
+      if (this.documents.length > 50) {
+        this.documents = this.documents.slice(0, 50)
+        this.persist()
+      }
       this.currentDocId = this.documents[0]?.id || ''
     },
     /** 新建一份文稿（AI 生成 / 载入示例时使用），旧文稿会保留在历史里 */

@@ -219,7 +219,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick, onBeforeUnmount, watch } from 'vue';
+import { ref, onMounted, onActivated, computed, nextTick, onBeforeUnmount, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { storage } from '../utils/storage';
@@ -287,7 +287,11 @@ let RevealOptions = ref({
     // - 当设置为 0 时，则禁止视差动画
     parallaxBackgroundHorizontal: null,
     parallaxBackgroundVertical: null,
-    plugins: [(window as any).RevealMarkdown, (window as any).RevealHighlight,(window as any).RevealNotes ],
+    plugins: [
+        (window as any).RevealMarkdownFactory?.() ,
+        (window as any).RevealHighlightFactory?.(),
+        (window as any).RevealNotesFactory?.(),
+    ],
     dependencies: [
     // {
     //     // 这个插件功能是为了支持markdown语法
@@ -701,6 +705,16 @@ onMounted(() => {
     }
 });
 
+// 组件被 keep-alive 缓存，首次由 onMounted 处理；之后每次从生成页切回，
+// 重新读取当前文稿并重绘（此时 .reveal DOM 仍是同一个，Reveal 单例引用有效）。
+let activatedOnce = false;
+onActivated(() => {
+    if (!activatedOnce) { activatedOnce = true; return; }
+    aipptStore.loadDocuments();
+    renderPPTMdValue.value = aipptStore.currentDoc?.contentMd || demoMarkdown;
+    renderMdToPPT(renderPPTMdValue.value);
+});
+
 const renderMdToPPT = async function(mdTpl: string = '', isEditorScence: boolean = false) {
     try {
         isRendering.value = true;
@@ -719,12 +733,20 @@ const renderMdToPPT = async function(mdTpl: string = '', isEditorScence: boolean
                 console.log('renderMdToPPT');
                 revealFill.innerHTML = '';
                 revealFill.innerHTML = insertStr;
-                if ((window as any).Reveal && (window as any).Reveal.initialize && (window as any).RevealMarkdown && (window as any).RevealHighlight && (window as any).RevealNotes) {
-                    // 从其他路由返回本页时，先销毁上一次初始化的实例，否则会抛 "already been initialized"
+                if ((window as any).Reveal && (window as any).Reveal.initialize && (window as any).RevealMarkdownFactory && (window as any).RevealHighlightFactory && (window as any).RevealNotesFactory) {
                     const Reveal = (window as any).Reveal;
+                    // 从其他路由返回本页时先销毁旧实例（H 标志会被重置，允许再次 initialize）
                     if (Reveal.isReady?.()) {
                         try { Reveal.destroy(); } catch (error) { console.log('Reveal destroy err:', error); }
                     }
+                    // 关键：每次都用工厂生成全新插件实例。复用被 destroy 过的插件实例会导致
+                    // markdown 插件不再解析 section（原始文本残留、页面只剩背景色空白）。
+                    const freshPlugins = [
+                        (window as any).RevealMarkdownFactory(),
+                        (window as any).RevealHighlightFactory(),
+                        (window as any).RevealNotesFactory(),
+                    ];
+                    RevealOptions.value.plugins = freshPlugins;
                     Reveal.initialize(RevealOptions.value || {
                         controls: true,
                         progress: true,
@@ -733,7 +755,7 @@ const renderMdToPPT = async function(mdTpl: string = '', isEditorScence: boolean
                         // 显示页码
                         slideNumber: true,
                         // Learn about plugins: https://revealjs.com/plugins/
-                        plugins: [ (window as any).RevealMarkdown, (window as any).RevealHighlight,(window as any).RevealNotes ]
+                        plugins: freshPlugins
                     }).then(() => {
                       // reveal.js 已準備好
                       isRendering.value = false;

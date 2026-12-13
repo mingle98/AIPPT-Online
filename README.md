@@ -28,6 +28,8 @@
 
 ![演示页效果](./public/imgs/ppt-demo.png)
 
+> 在线可用业务落地版本: [https://ppt.luckycola.com.cn](https://ppt.luckycola.com.cn/)
+
 ## 🚀 快速开始
 
 ### 环境要求

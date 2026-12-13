@@ -30,9 +30,14 @@ export const useAipptStore = defineStore('aippt', {
       // 兼容旧数据/手工写入：加载时同样裁剪到最多 50 条
       if (this.documents.length > 50) {
         this.documents = this.documents.slice(0, 50)
-        this.persist()
       }
-      this.currentDocId = this.documents[0]?.id || ''
+      // 保留用户当前选中的文稿（可能是历史里的一份旧文稿），
+      // 不能每次加载都强行指向 documents[0]，否则在线演示会展示最新那份而不是预览的那份。
+      const storedId = storage.get(STORAGE_KEYS.currentDoc) as string | null
+      const preferredId = this.currentDocId || storedId || ''
+      const exists = this.documents.some((item) => item.id === preferredId)
+      this.currentDocId = exists ? preferredId : (this.documents[0]?.id || '')
+      this.persist()
     },
     /** 新建一份文稿（AI 生成 / 载入示例时使用），旧文稿会保留在历史里 */
     createDocument(contentMd: string, title = '未命名演示') {
@@ -84,6 +89,8 @@ export const useAipptStore = defineStore('aippt', {
     },
     persist() {
       storage.set(STORAGE_KEYS.documents, JSON.stringify(this.documents))
+      // 单独记录当前选中的文稿，刷新页面/跳转到演示页后仍然指向同一份
+      storage.set(STORAGE_KEYS.currentDoc, this.currentDocId)
     },
   },
 })

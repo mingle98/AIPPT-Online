@@ -369,6 +369,8 @@ function goPresentation() {
         const doc = store.createDocument(result.value, topic.value.trim() || '未命名演示')
         savedDocId = doc.id
     }
+    // 以当前预览的文稿为准，避免演示页读取到历史里的另一份
+    store.selectDocument(savedDocId)
     router.push('/ppt')
 }
 

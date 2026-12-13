@@ -4,6 +4,9 @@
 
 本项目是“可乐AIPPT”项目的V1版本免费开源。AI 接口统一改为标准的 OpenAI 兼容协议。
 
+>  ⚠️ **在线可用业务落地版本**: [https://ppt.luckycola.com.cn](https://ppt.luckycola.com.cn/)
+
+
 ## ✨ 功能特性
 
 - **AI 一键生成**：输入主题即可流式生成 Markdown 幻灯片，打字机效果逐字呈现，支持生成时滚动跟随（上滚即暂停）。
@@ -28,7 +31,8 @@
 
 ![演示页效果](./public/imgs/ppt-demo.png)
 
-> 在线可用业务落地版本: [https://ppt.luckycola.com.cn](https://ppt.luckycola.com.cn/)
+
+>  ⚠️ **在线可用业务落地版本**: [https://ppt.luckycola.com.cn](https://ppt.luckycola.com.cn/)
 
 ## 🚀 快速开始
 

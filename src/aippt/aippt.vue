@@ -232,6 +232,17 @@ import { revealThemes, type RevealThemeName } from './revealThemes';
 
 let aipptStore = useAipptStore();
 const router = useRouter();
+
+// reveal.js 演讲者视图会把 config.url 作为 iframe 地址再追加 ?receiver...#/h/v。
+// 项目用 hash 路由，必须把 #/ppt 放进 url 里，并把 receiver 放进真实 search，
+// 否则 iframe 会落到 #/h/v 被路由重定向回生成页。
+const getSpeakerViewUrl = () => {
+  const base = window.location.href.split('#')[0].split('?')[0];
+  return `${base}?receiver=1#/ppt?`;
+};
+// 演讲者视图里的 iframe 带 receiver 参数，跳过移动端提示与成功弹窗，避免遮挡幻灯片
+const isReceiverMode = /[?&]receiver/.test(window.location.search);
+
 let showSettingDialog = ref(false);
 // 主题从本地存储恢复，非法值回退到 white，保证刷新后主题不丢失
 const savedTheme = storage.get(STORAGE_KEYS.theme) as RevealThemeName | null;
@@ -246,6 +257,8 @@ let overviewMode = ref(false);
 let userIsPrinting = ref(false);
 let showWapDialog = ref(false);
 let RevealOptions = ref({
+    // 演讲者视图 iframe 专用地址：receiver 在 search，#/ppt? 供 hash 路由匹配
+    url: getSpeakerViewUrl(),
     // 路由使用 hash 模式，必须关闭 Reveal 自身的 hash 同步，否则会与 vue-router 冲突
     hash: false,
     showNotes: false,
@@ -569,17 +582,21 @@ const handleSileBoxItemFn = async function(type: 'download' | 'theme' | 'edit' |
             showSettingDialog.value = true;
             break;
         case 'readerMode':
-             // js触发按键盘s键事件
-            // 创建一个模拟按下's'键的KeyboardEvent  
-            const event = new KeyboardEvent('keydown', {  
-                key: 's',  
-                code: 'KeyS',  
-                keyCode: 83,  
-                which: 83,  
-                bubbles: true,  
-                cancelable: true  
-            });
-            document.dispatchEvent(event);
+            // 直接调用 notes 插件的 open，避免模拟按键被其他监听器拦截
+            const notesPlugin = (window as any).Reveal?.getPlugin?.('notes');
+            if (notesPlugin?.open) {
+                notesPlugin.open();
+            } else {
+                const event = new KeyboardEvent('keydown', {
+                    key: 's',
+                    code: 'KeyS',
+                    keyCode: 83,
+                    which: 83,
+                    bubbles: true,
+                    cancelable: true
+                });
+                document.dispatchEvent(event);
+            }
           break;
         case 'setBgImg':
           showSetPPTBgImgDialog.value = true;
@@ -693,14 +710,15 @@ onMounted(() => {
     };
     aipptStore.loadDocuments();
     renderPPTMdValue.value = aipptStore.currentDoc?.contentMd || demoMarkdown;
-    ElMessage({
-      message: '数据获取成功',
-      type: 'success',
-    });
+    if (!isReceiverMode) {
+      ElMessage({
+        message: '数据获取成功',
+        type: 'success',
+      });
+    }
     renderMdToPPT(renderPPTMdValue.value);
-    // 如果是移动端展示弹窗
-    // 判断 innerWidth或clientWidth<740
-    if (window.innerWidth < 740) {
+    // 如果是移动端展示弹窗；演讲者视图的 iframe 较窄，不要误报
+    if (!isReceiverMode && window.innerWidth < 740) {
         showWapDialog.value = true;
     }
 });
